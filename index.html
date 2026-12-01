@@ -247,6 +247,14 @@
         .rank-number.silver { color: #c0c0c0; }
         .rank-number.bronze { color: #cd7f32; }
 
+        .option-info, .option-card {
+            min-width: 0;
+        }
+
+        .option-name, .option-description, .option-card, .save-info h4, .history-entry span {
+            overflow-wrap: anywhere;
+        }
+
         .option-info {
             flex: 1;
             margin-left: 15px;
@@ -447,6 +455,11 @@
             min-height: 200px;
         }
 
+        .option-card:focus-visible {
+            outline: none;
+            border-color: #667eea;
+        }
+
         .option-card:hover {
             background: rgba(255,255,255,0.1);
             transform: translateY(-5px);
@@ -579,12 +592,16 @@
             border-radius: 10px;
             color: white;
             font-weight: 600;
+            max-width: calc(100vw - 40px);
+            overflow-wrap: anywhere;
+            visibility: hidden;
             transform: translateX(150%);
-            transition: transform 0.3s;
+            transition: transform 0.3s, visibility 0.3s;
             z-index: 1001;
         }
 
         .notification.show {
+            visibility: visible;
             transform: translateX(0);
         }
 
@@ -709,6 +726,52 @@
                 padding: 10px 15px;
                 font-size: 0.85em;
             }
+
+            /* Phone: less empty space, so both choices fit one screen */
+            .container { padding: 12px; }
+            header { padding: 6px 0 10px; }
+            header p { display: none; }
+            .current-list-banner { margin-bottom: 10px; }
+            .data-controls { margin: 10px 0; gap: 10px; }
+            .data-controls .btn { padding: 10px 18px; font-size: 0.9em; }
+            .tabs { margin: 10px 0 12px; gap: 6px; flex-wrap: nowrap; }
+            .tab-btn { padding: 11px 11px; white-space: nowrap; }
+            .add-option-section, .rankings-section, .saves-section { padding: 16px; margin-bottom: 16px; }
+            .add-option-section h2, .rankings-section h2, .saves-section h2 { margin-bottom: 12px; }
+            .form-group { margin-bottom: 10px; }
+            .form-group textarea { min-height: 64px; }
+
+            .ranking-main { padding: 10px; }
+            .rank-number { width: 38px; flex: none; font-size: 1.2em; }
+            .option-info, .option-score { margin-left: 8px; }
+            .option-actions { margin: -6px -6px -6px 4px; gap: 0; }
+            .option-actions button { width: 34px; height: 44px; opacity: 0.8; }
+            .option-actions .expand-btn { width: 30px; }
+            .history-entry .remove-comparison { width: 40px; height: 40px; margin: -8px -8px -8px 4px; opacity: 0.8; }
+
+            .game-mode-info { padding: 8px; margin-bottom: 10px; }
+            .training-progress { padding: 10px 12px; margin-bottom: 10px; }
+            .progress-bar-container { height: 10px; margin-top: 6px; }
+            .game-stats { gap: 10px; margin-bottom: 10px; }
+            .stat-box { flex: 1; padding: 6px 10px; }
+            .stat-value { font-size: 1.3em; }
+            .comparison-container { gap: 4px; margin-bottom: 8px; }
+            .option-card { flex: none; padding: 14px; min-height: 104px; border-radius: 16px; }
+            .option-card:hover { transform: none; }
+            .option-card h3 { font-size: 1.2em; margin-bottom: 6px; }
+            .option-card p { font-size: 0.9em; }
+            .vs-divider { padding: 0; font-size: 1.1em; }
+            .skip-btn { margin-top: 0; }
+
+            .save-item { padding: 12px; gap: 10px; }
+            .save-actions { flex: none; align-items: center; gap: 8px; }
+            .save-actions > span { font-size: 0.85em; }
+            .save-actions .btn { min-height: 40px; }
+        }
+
+        /* Touch screens keep :hover after a tap; don't leave the next card lit up */
+        @media (hover: none) {
+            .option-card:hover { transform: none; border-color: transparent; background: rgba(255,255,255,0.05); }
         }
     </style>
 </head>
@@ -875,6 +938,7 @@
                 const okBtn = document.getElementById('confirm-ok');
                 const cancelBtn = document.getElementById('confirm-cancel');
                 document.getElementById('confirm-message').textContent = message;
+                const previousFocus = document.activeElement;
 
                 let done = false;
                 function finish(result) {
@@ -885,10 +949,11 @@
                     cancelBtn.onclick = null;
                     overlay.onclick = null;
                     document.removeEventListener('keydown', onKey, true);
+                    if (previousFocus && previousFocus.focus) previousFocus.focus();
                     resolve(result);
                 }
                 function onKey(e) {
-                    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+                    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(document.activeElement !== cancelBtn); }
                     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
                 }
 
@@ -905,6 +970,13 @@
         // ===== DATA STRUCTURES =====
 
         const INITIAL_RATING = 1000;
+
+        // Time-based id that is never repeated, even for two taps in the same millisecond
+        let lastId = 0;
+        function newId() {
+            lastId = Math.max(Date.now(), lastId + 1);
+            return lastId.toString();
+        }
 
         // All saved lists
         let allLists = {};
@@ -928,6 +1000,12 @@
         function init() {
             loadAllData();
             renderAll();
+            const modal = document.getElementById('edit-modal');
+            modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeEditModal(); });
+            modal.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeEditModal();
+                else if (e.key === 'Enter' && e.target.id === 'edit-name') saveEdit();
+            });
         }
 
         // ===== IMPROVED RATING SYSTEM =====
@@ -968,7 +1046,7 @@
             loser.losses = (loser.losses || 0) + 1;
 
             // Record comparison with ID for removal
-            const comparisonId = Date.now().toString();
+            const comparisonId = newId();
             currentList.comparisons.push({
                 id: comparisonId,
                 winnerId: winnerId,
@@ -981,7 +1059,7 @@
                 timestamp: Date.now()
             });
 
-            currentList.comparisonCount++;
+            currentList.comparisonCount = (currentList.comparisonCount || 0) + 1;
         }
 
         function removeComparison(comparisonId) {
@@ -1118,7 +1196,7 @@
             }
 
             const newOption = {
-                id: Date.now().toString(),
+                id: newId(),
                 name: name,
                 description: description,
                 rating: INITIAL_RATING,
@@ -1143,18 +1221,30 @@
             if (!await appConfirm(`Delete "${option.name}"? This will also remove all comparisons involving this option.`)) return;
 
             currentList.options = currentList.options.filter(o => o.id !== id);
+            // The removed comparisons no longer count in the opponents' records (their points stay)
+            for (const c of currentList.comparisons) {
+                if (c.winnerId !== id && c.loserId !== id) continue;
+                const winner = currentList.options.find(o => o.id === c.winnerId);
+                const loser = currentList.options.find(o => o.id === c.loserId);
+                if (winner) winner.wins = Math.max(0, (winner.wins || 0) - 1);
+                if (loser) loser.losses = Math.max(0, (loser.losses || 0) - 1);
+                currentList.comparisonCount = Math.max(0, (currentList.comparisonCount || 0) - 1);
+            }
             currentList.comparisons = currentList.comparisons.filter(
                 c => c.winnerId !== id && c.loserId !== id
             );
             currentList.usedCombinations = currentList.usedCombinations.filter(
-                k => !k.includes(id)
+                k => !k.split('-').includes(id)
             );
 
             renderAll();
             showNotification(`"${option.name}" deleted`, 'info');
         }
 
+        const expandedIds = new Set();
+
         function toggleOptionHistory(optionId) {
+            expandedIds.has(optionId) ? expandedIds.delete(optionId) : expandedIds.add(optionId);
             const historyEl = document.getElementById(`history-${optionId}`);
             const btnEl = document.getElementById(`expand-btn-${optionId}`);
 
@@ -1181,10 +1271,11 @@
         }
 
         // For Train mode: Get unused combination
-        function getUnusedPair() {
+        function getUnusedPair(except) {
             if (currentList.options.length < 2) return null;
 
             const unused = [];
+            const used = new Set(currentList.usedCombinations);
 
             for (let i = 0; i < currentList.options.length; i++) {
                 for (let j = i + 1; j < currentList.options.length; j++) {
@@ -1193,8 +1284,7 @@
                     const pairKey = `${opt1.id}-${opt2.id}`;
                     const reversePairKey = `${opt2.id}-${opt1.id}`;
 
-                    if (!currentList.usedCombinations.includes(pairKey) &&
-                        !currentList.usedCombinations.includes(reversePairKey)) {
+                    if (!used.has(pairKey) && !used.has(reversePairKey)) {
                         unused.push([opt1, opt2]);
                     }
                 }
@@ -1202,8 +1292,10 @@
 
             if (unused.length === 0) return null;
 
-            // Pick random from unused
-            return unused[Math.floor(Math.random() * unused.length)];
+            // Pick random from unused, not the one just skipped (unless it is the only one left)
+            const others = unused.filter(pair => pairId(pair) !== except);
+            const from = others.length ? others : unused;
+            return from[Math.floor(Math.random() * from.length)];
         }
 
         function getTotalCombinations() {
@@ -1215,13 +1307,23 @@
             return currentList.usedCombinations.length;
         }
 
+        let lastPick = 0;
+        function isDoubleTap() {
+            const now = performance.now(), tooSoon = now - lastPick < 250;
+            if (!tooSoon) lastPick = now;
+            return tooSoon;
+        }
+
         function playSelect(winnerId, loserId) {
+            if (isDoubleTap()) return;
             // Play mode - just show confirmation, no changes
-            renderPlayGame();
+            renderPlayGame(true);
             showNotification('Nice choice!', 'success');
         }
 
         function trainSelect(winnerId, loserId) {
+            if (isDoubleTap()) return;
+            shownTrain = '';
             // Mark combination as used
             const pairKey = `${winnerId}-${loserId}`;
             if (!currentList.usedCombinations.includes(pairKey)) {
@@ -1236,11 +1338,11 @@
         }
 
         function skipPlay() {
-            renderPlayGame();
+            renderPlayGame(true);
         }
 
         function skipTrain() {
-            renderTrainGame();
+            renderTrainGame(true);
         }
 
         // ===== RENDERING =====
@@ -1292,7 +1394,7 @@
                     <li class="save-item ${isActive ? 'active' : ''}" onclick="loadList('${id}')">
                         <div class="save-info">
                             <h4>${escapeHtml(savedList.name)}</h4>
-                            <p>${optionCount} options • ${compCount} comparisons</p>
+                            <p>${optionCount} option${optionCount !== 1 ? 's' : ''} • ${compCount} comparison${compCount !== 1 ? 's' : ''}</p>
                         </div>
                         <div class="save-actions">
                             ${isActive ? '<span style="color: #4caf50;">✓ Active</span>' : '<button class="btn btn-small btn-secondary" onclick="event.stopPropagation(); loadList(\'' + id + '\')">Load</button>'}
@@ -1329,6 +1431,8 @@
                 const totalGames = (option.wins || 0) + (option.losses || 0);
                 const winRate = totalGames > 0 ? Math.round((option.wins || 0) / totalGames * 100) : 0;
 
+                const open = expandedIds.has(option.id) ? 'expanded' : '';
+
                 // Get wins and losses for this option
                 const wins = currentList.comparisons.filter(c => c.winnerId === option.id);
                 const losses = currentList.comparisons.filter(c => c.loserId === option.id);
@@ -1361,12 +1465,12 @@
                                 <div class="score-label">points</div>
                             </div>
                             <div class="option-actions">
-                                <button class="edit-btn" onclick="event.stopPropagation(); openEditOption('${option.id}')" title="Edit">✎</button>
-                                <button class="expand-btn" id="expand-btn-${option.id}" title="Show history">▼</button>
-                                <button class="delete-btn" onclick="event.stopPropagation(); deleteOption('${option.id}')" title="Delete">✕</button>
+                                <button class="edit-btn" onclick="event.stopPropagation(); openEditOption('${option.id}')" title="Edit" aria-label="Edit option">✎</button>
+                                <button class="expand-btn ${open}" id="expand-btn-${option.id}" title="Show history" aria-label="Show history">▼</button>
+                                <button class="delete-btn" onclick="event.stopPropagation(); deleteOption('${option.id}')" title="Delete" aria-label="Delete option">✕</button>
                             </div>
                         </div>
-                        <div class="option-history" id="history-${option.id}">
+                        <div class="option-history ${open}" id="history-${option.id}">
                             <div class="history-columns">
                                 <div class="history-column wins">
                                     <h4>Beat (${wins.length})</h4>
@@ -1376,7 +1480,7 @@
                                         return `
                                         <div class="history-entry">
                                             <span>${escapeHtml(w.loserName)} <span class="history-entry-score ${oppScoreClass}">(${oppScore > 0 ? '+' : ''}${oppScore})</span></span>
-                                            <button class="remove-comparison" onclick="removeComparison('${w.id}')" title="Remove">✕</button>
+                                            <button class="remove-comparison" onclick="removeComparison('${w.id}')" title="Remove" aria-label="Remove comparison">✕</button>
                                         </div>
                                     `}).join('') : '<p class="no-history">None yet</p>'}
                                 </div>
@@ -1388,7 +1492,7 @@
                                         return `
                                         <div class="history-entry">
                                             <span>${escapeHtml(l.winnerName)} <span class="history-entry-score ${oppScoreClass}">(${oppScore > 0 ? '+' : ''}${oppScore})</span></span>
-                                            <button class="remove-comparison" onclick="removeComparison('${l.id}')" title="Remove">✕</button>
+                                            <button class="remove-comparison" onclick="removeComparison('${l.id}')" title="Remove" aria-label="Remove comparison">✕</button>
                                         </div>
                                     `}).join('') : '<p class="no-history">None yet</p>'}
                                 </div>
@@ -1399,7 +1503,10 @@
             }).join('');
         }
 
-        function renderPlayGame() {
+        let shownPlay = '', shownTrain = ''; // the pair on screen, as ids
+        const pairId = pair => pair.map(o => o.id).join('-');
+
+        function renderPlayGame(another) {
             const gameArea = document.getElementById('play-game-area');
 
             if (!currentListId) {
@@ -1416,25 +1523,27 @@
                 gameArea.innerHTML = `
                     <div class="no-options-message">
                         <h3>Need more options!</h3>
-                        <p>Add at least 2 options in the "Options & Rankings" tab to start playing.</p>
+                        <p>Add at least 2 options in the "Options &amp; Rankings" tab to start playing.</p>
                     </div>
                 `;
                 return;
             }
 
-            const pair = getCloseRankedPair();
+            let pair = getCloseRankedPair();
             if (!pair) return;
+            for (let i = 0; another && i < 20 && pairId(pair) === shownPlay; i++) pair = getCloseRankedPair();
+            shownPlay = pairId(pair);
 
             const [optionA, optionB] = pair;
 
             gameArea.innerHTML = `
                 <div class="comparison-container">
-                    <div class="option-card" onclick="playSelect('${optionA.id}', '${optionB.id}')">
+                    <div class="option-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="playSelect('${optionA.id}', '${optionB.id}')">
                         <h3>${escapeHtml(optionA.name)}</h3>
                         ${optionA.description ? `<p>${escapeHtml(optionA.description)}</p>` : ''}
                     </div>
                     <div class="vs-divider">VS</div>
-                    <div class="option-card" onclick="playSelect('${optionB.id}', '${optionA.id}')">
+                    <div class="option-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="playSelect('${optionB.id}', '${optionA.id}')">
                         <h3>${escapeHtml(optionB.name)}</h3>
                         ${optionB.description ? `<p>${escapeHtml(optionB.description)}</p>` : ''}
                     </div>
@@ -1445,7 +1554,7 @@
             `;
         }
 
-        function renderTrainGame() {
+        function renderTrainGame(another) {
             const gameArea = document.getElementById('train-game-area');
 
             if (!currentListId) {
@@ -1462,13 +1571,14 @@
                 gameArea.innerHTML = `
                     <div class="no-options-message">
                         <h3>Need more options!</h3>
-                        <p>Add at least 2 options in the "Options & Rankings" tab to start training.</p>
+                        <p>Add at least 2 options in the "Options &amp; Rankings" tab to start training.</p>
                     </div>
                 `;
                 return;
             }
 
-            const pair = getUnusedPair();
+            let pair = getUnusedPair(another ? shownTrain : '');
+            shownTrain = pair ? pairId(pair) : '';
 
             if (!pair) {
                 gameArea.innerHTML = `
@@ -1485,12 +1595,12 @@
 
             gameArea.innerHTML = `
                 <div class="comparison-container">
-                    <div class="option-card" onclick="trainSelect('${optionA.id}', '${optionB.id}')">
+                    <div class="option-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="trainSelect('${optionA.id}', '${optionB.id}')">
                         <h3>${escapeHtml(optionA.name)}</h3>
                         ${optionA.description ? `<p>${escapeHtml(optionA.description)}</p>` : ''}
                     </div>
                     <div class="vs-divider">VS</div>
-                    <div class="option-card" onclick="trainSelect('${optionB.id}', '${optionA.id}')">
+                    <div class="option-card" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="trainSelect('${optionB.id}', '${optionA.id}')">
                         <h3>${escapeHtml(optionB.name)}</h3>
                         ${optionB.description ? `<p>${escapeHtml(optionB.description)}</p>` : ''}
                     </div>
@@ -1522,6 +1632,8 @@
             document.querySelector(`[onclick="switchTab('${tabName}')"]`).classList.add('active');
             document.getElementById(`${tabName}-tab`).classList.add('active');
 
+            window.scrollTo(0, 0);
+
             if (tabName === 'play') {
                 renderPlayGame();
             } else if (tabName === 'train') {
@@ -1540,7 +1652,8 @@
             notification.textContent = message;
             notification.className = `notification ${type} show`;
 
-            setTimeout(() => {
+            clearTimeout(showNotification.timer);
+            showNotification.timer = setTimeout(() => {
                 notification.classList.remove('show');
             }, 3000);
         }
@@ -1559,6 +1672,7 @@
             document.getElementById('edit-description').value = option.description || '';
             document.getElementById('edit-description-group').style.display = 'block';
             document.getElementById('edit-modal').classList.add('show');
+            document.getElementById('edit-name').select();
         }
 
         function openEditList(listId) {
@@ -1572,6 +1686,7 @@
             document.getElementById('edit-name').value = list.name;
             document.getElementById('edit-description-group').style.display = 'none';
             document.getElementById('edit-modal').classList.add('show');
+            document.getElementById('edit-name').select();
         }
 
         function closeEditModal() {
@@ -1590,6 +1705,10 @@
 
             if (editMode === 'option') {
                 const option = currentList.options.find(o => o.id === editTargetId);
+                if (currentList.options.some(o => o !== option && o.name.toLowerCase() === newName.toLowerCase())) {
+                    showNotification('This option already exists', 'error');
+                    return;
+                }
                 if (option) {
                     const oldName = option.name;
                     option.name = newName;
@@ -1636,7 +1755,7 @@
                 return;
             }
 
-            const listId = Date.now().toString();
+            const listId = newId();
             const newList = {
                 name: name,
                 options: [],
@@ -1719,12 +1838,19 @@
                 allLists: allLists,
                 currentListId: currentListId
             };
-            localStorage.setItem('wouldYouRatherV2', JSON.stringify(data));
+            try {
+                localStorage.setItem('wouldYouRatherV2', JSON.stringify(data));
+                return true;
+            } catch (e) {
+                setTimeout(() => showNotification('Could not save in this browser', 'error'));
+                return false;
+            }
         }
 
         function loadAllData() {
             // Try to load new format first
-            const savedV2 = localStorage.getItem('wouldYouRatherV2');
+            let savedV2 = null;
+            try { savedV2 = localStorage.getItem('wouldYouRatherV2'); } catch (e) { return; }
             if (savedV2) {
                 try {
                     const data = JSON.parse(savedV2);
@@ -1738,8 +1864,12 @@
                         if (!currentList.options) currentList.options = [];
                         // Auto-deduplicate on load
                         deduplicateComparisons();
+                    } else {
+                        currentListId = null;
                     }
                 } catch (e) {
+                    // Keep the unreadable copy: the next save replaces wouldYouRatherV2
+                    try { localStorage.setItem('wouldYouRatherV2_unreadable', savedV2); } catch (e2) {}
                     console.error('Failed to load saved data');
                 }
                 return;
@@ -1751,7 +1881,7 @@
                 try {
                     const oldData = JSON.parse(savedOld);
                     // Migrate to new format
-                    const listId = Date.now().toString();
+                    const listId = newId();
                     allLists[listId] = {
                         name: 'Migrated List',
                         options: oldData.options || [],
@@ -1762,8 +1892,7 @@
                     };
                     currentListId = listId;
                     currentList = allLists[listId];
-                    saveAllData();
-                    localStorage.removeItem('wouldYouRather');
+                    if (saveAllData()) localStorage.removeItem('wouldYouRather');
                     showNotification('Your data has been migrated to the new format!', 'info');
                 } catch (e) {
                     console.error('Failed to migrate old data');
