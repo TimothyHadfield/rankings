@@ -27,7 +27,8 @@ on iPhone and laptop. No accounts, no backend: everything lives in the viewer's 
   stores its exact `winnerChange` / `loserChange` so `removeComparison` can undo it exactly.
 - Pair keys in `usedCombinations` are `"<winnerId>-<loserId>"`; checks look at both orders.
 - `deduplicateComparisons()` runs on every load and drops repeat comparisons of the same pair.
-- IDs are `Date.now()` strings.
+- IDs come from `newId()`: `Date.now()` strings, never repeated.
+- Deleting an option takes its games off the opponents' win/loss records; their points stay.
 
 ## Saving (important)
 Adding/deleting options, training and removing comparisons change the in-memory list only. They reach
@@ -39,7 +40,7 @@ press Update List. Don't add auto-save without Tim's OK (it's a behaviour change
 `python -m http.server 8108` from the repo root (background), then open http://localhost:8108/.
 
 ## Test
-No test suite and no build step. Verify with `node ~/.claude/tools/phone-view.mjs <url>` (+ `--desktop`).
+`node tests/page.test.mjs http://localhost:8108/ [shots folder]` (WebKit, phone and laptop). By hand: `node ~/.claude/tools/phone-view.mjs <url>` (+ `--desktop`).
 Seed data with `--local "wouldYouRatherV2=<json>"`, drive tabs with
 `--do "click:.tabs>.tab-btn:nth-child(4)"` (1 Saves, 2 Options, 3 Play, 4 Train) and train with
 `--do "click:#train-game-area>div>.option-card:last-child"`. Check logic with `--eval` calling the
